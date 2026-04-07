@@ -1,7 +1,7 @@
 {
   "name": "slidev-addon-citations",
-  "version": "0.0.12",
-  "description": "add citations and biliography to slidev using citation.js",
+  "version": "0.1.0",
+  "description": "Academic citations and bibliography for Slidev, powered by citation-js",
   "scripts": {
     "dev": "slidev example.md",
     "build": "slidev build example.md",
@@ -21,24 +21,25 @@
   "keywords": [
     "slidev",
     "slidev-addon",
-    "citation-js"
+    "citation-js",
+    "bibliography",
+    "csl"
   ],
   "author": "aeudes-dev",
   "license": "MIT",
   "devDependencies": {
-    "@iconify-json/mingcute": "^1.1.9",
-    "@slidev/cli": ">=0.48.0",
-    "@slidev/theme-seriph": "^0.21.3",
-    "playwright-chromium": "^1.38.0"
+    "@iconify-json/mingcute": "^1.2.7",
+    "@slidev/cli": ">=52.14.2",
+    "@slidev/theme-seriph": "^0.25.0",
+    "playwright-chromium": "^1.59.1"
   },
   "dependencies": {
-    "@citation-js/core": ">=0.6.8",
-    "@citation-js/plugin-bibtex": ">=0.6.8",
-    "@citation-js/plugin-csl": ">=0.6.8",
-    "@citation-js/plugin-doi": ">=0.6.8",
-    "@slidev/cli": ">=0.48.0",
-    "@slidev/types": ">=0.48.0",
-    "vite": ">=4.4.0"
+    "@citation-js/core": ">=0.7.21",
+    "@citation-js/plugin-bibtex": ">=0.7.21",
+    "@citation-js/plugin-csl": ">=0.7.22",
+    "@citation-js/plugin-doi": ">=0.7.21",
+    "@slidev/types": ">=52.14.2"
   },
-  "type": "module"
+  "type": "module",
+  "packageManager": "pnpm@10.33.0"
 }

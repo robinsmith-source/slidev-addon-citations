@@ -1,115 +1,112 @@
 ---
 theme: seriph
-background: https://source.unsplash.com/collection/94734566/1920x1080
-class: 'text-center'
 highlighter: shiki
-monaco: true
-info: |
-  ## Bibliography addon for slidev
-  Powered by [citation-js](https://citation.js.org)
-#addons:
-#  - slidev-addon-citations
 biblio:
- filename:
-   - ig2022.bib
-   - ig2022.json
- footnotes: false
- #template: vancouver
- #template: apa
- #template: harvard1
- csl_template_file: style.json # for ieee
- template: ieee
- #numerical_ref: true
+  filename:
+    - ig2022.bib
+    - ig2022.json
+  template: ieee
 ---
 
-# Bibliography addon for slidev
+# slidev-addon-citations
 
-A small addon to cite them all
+Citations and bibliography for Slidev, powered by [citation-js](https://citation.js.org).
 
 ---
 
-# Features
+# Basic usage
 
-- **Input** load bibtex and csl files with [citation-js](https://citation.js.org)
-- **Citation** Display citation id from handle
-- **Bibliography** Display bibliography list in various format
+Reference by BibTeX key — component or markdown shorthand:
 
-- **Mardown**  provide makdown pre-parser rules
-- **Extendable**  could easly extend to all format use by citation-js plugins
+```md
+<Cite bref="IG2022CARDIOLOGY" />
+[@IG2022CARDIOLOGY]
+```
+
+Both render identically: [@IG2022CARDIOLOGY], [@IG2022BIOLOGY]
+
+Resolve by DOI at runtime:
+
+```md
+<Cite input="10.1037/h0028070" bref="doi1" />
+```
+
+<Cite input="10.1037/h0028070" bref="doi1" />
+
+---
+
+# Markdown shorthand
+
+```md
+[@key]                     normal citation
+[@key, p. 5]               with locator
+[@key1; @key2]             multiple refs in one bracket
+[@key1, p. 3; @key2]       each with its own locator
+```
+
+- [@IG2022CARDIOLOGY]
+- [@IG2022BIOLOGY, p. 12]
+- [@IG2022CARDIOLOGY; @IG2022BIOLOGY]
+- [@IG2022LITERATURE, p. 3; @IG2022ARTHISTORY]
 
 ---
 
-# Exemples
-We need ref
+# Citation forms
 
-All those references are laureat of [IGnobel 2022](https://improbable.com/ig/2022-ceremony)
+Mirrors Typst's `#cite(<key>, form: ...)`.
 
-- Raw citation from "ig2022.bib"   
-**Cardiology** <Cite bref="IG2022CARDIOLOGY"/>, **Biology** <Cite bref="IG2022BIOLOGY" />   
-- Using markdown preparser '['+'@'+refid+']'    
-**Literature** [@IG2022LITERATURE] , **Medicine** [@IG2022ARTHISTORY]   
-- Same from json file format "ig2022.json"    
-**Peace** [@IG2022PEACE-json]
-- And with DOI input    
-some IG2023 preview:  **Nutrition** <Cite input="doi.org/10.1145/1959826.1959860" />,**Psychology** <Cite input="10.1037/h0028070" bref="doi1" />
+| `form=` | Output |
+|---|---|
+| `normal` *(default)* | [@IG2022CARDIOLOGY] |
+| `author` | <Cite bref="IG2022CARDIOLOGY" form="author" /> |
+| `year` | <Cite bref="IG2022CARDIOLOGY" form="year" /> |
+| `prose` | <Cite bref="IG2022CARDIOLOGY" form="prose" /> |
+| `full` | <Cite bref="IG2022CARDIOLOGY" form="full" /> |
+
+`prose` is designed for mid-sentence use:
+
+> <Cite bref="IG2022BIOLOGY" form="prose" /> studied balance on an inclined treadmill.
 
 ---
+
+# CSL styles
+
+Any name not built-in (`apa`, `vancouver`, `harvard1`) is auto-fetched from the [CSL styles repository](https://github.com/citation-style-language/styles):
+
+```yaml
 biblio:
-  footnotes: true
----
-
-# With footnotes
-<small><mingcute-foot-fill /> <mingcute-foot-fill /> <mingcute-foot-fill /></small>
-
-Reference could be display with additionnal footnotes:   
-In **Safety** [@IG2022SAFETY] And **Engineering** [@IG2022ENGINEERING]
-
-
-Ref to citation with input field is then possible:   
-**Psychology** don't look up : <Cite bref="doi1" />, [@doi1]
+  template: ieee
+  template: chicago-author-date
+  template: nature
+```
 
 ---
 biblio:
   tooltips: true
-  footnotes: full
+  footnotes: short
 ---
-# Add tooltips
 
-to tooltips or not tooltips...
+# Tooltips & footnotes
 
-Display biblio reference on mouse over : **Economics** [@IG2022ECONOMICS]
+```yaml
+biblio:
+  tooltips: true        # hover to see full reference
+  footnotes: short      # short | full | none
+```
 
-this slides have also full reference in footnotes (and it's too long)
-
----
----
-# Know issues & TODO list
-
-TODOS:   
-- Improve documentation
-- Allow to separate biblio by section (using toc)
-- add link between ref&biblio (with comes back link)
-- add/impove css&rendering
-- change from preparser to parser to avoid problem with online editor
-- allow to load more csl format loading
+Hover over [@IG2022ECONOMICS]. The footnote below is auto-generated.
 
 ---
 layout: center
 ---
-# Enjoy !
-Slide after provide biblio reference lists
+
+Citation numbers link to the bibliography →
 
 ---
 layout: biblio
 biblio:
-  item_per_page: 3
+  item_per_page: 5
 ---
 
----
-layout: biblio
-biblio:
-  item_per_page: 4
-  show_full_bib: true
-  #show_id: false
----
-# Full Biblio (even not cited items)!
+<BiblioDownload />
+<BiblioDownload format="json" />
