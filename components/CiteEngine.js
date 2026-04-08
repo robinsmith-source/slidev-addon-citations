@@ -5,6 +5,27 @@ import "@citation-js/plugin-csl"
 import "@citation-js/plugin-doi"
 import sliconfig from "/@slidev/configs"
 
+const BUILTIN_TEMPLATES = new Set(['apa', 'vancouver', 'harvard1'])
+const UNKNOWN_ORDER = 1e30
+const CSL_STYLES_BASE_URL = 'https://raw.githubusercontent.com/citation-style-language/styles/master/'
+
+function normalizeFilenameInput(filename) {
+  if (!filename) return []
+  return (Array.isArray(filename) ? filename : [filename]).filter(Boolean)
+}
+
+async function fetchJson(url, errorMessage) {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error(errorMessage + ' (HTTP ' + response.status + ')')
+  return response.json()
+}
+
+async function fetchText(url, errorMessage) {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error(errorMessage + ' (HTTP ' + response.status + ')')
+  return response.text()
+}
+
 function extractAuthorString(entry) {
   const contributors = entry.author ?? entry.editor ?? []
   if (!contributors.length)
@@ -38,6 +59,26 @@ function buildShortBib(entry, fallback) {
   return extractAuthorString(entry) + ', ' + (entry.title ?? fallback ?? '')
 }
 
+function extractYear(entry) {
+  return String(entry?.issued?.['date-parts']?.[0]?.[0] ?? '')
+}
+
+function buildEntryMeta(entry, citeNum = null) {
+  return {
+    author: extractAuthorString(entry),
+    year: extractYear(entry),
+    cite_num: citeNum,
+  }
+}
+
+function appendSupplement(cite, supplement) {
+  if (!supplement) return cite
+  const sup = ', ' + supplement
+  if (cite.endsWith(')')) return cite.slice(0, -1) + sup + ')'
+  if (cite.endsWith(']')) return cite.slice(0, -1) + sup + ']'
+  return cite + sup
+}
+
 export const citation_state = {
   default_config: {
     template: 'vancouver',
@@ -50,11 +91,13 @@ export const citation_state = {
     csl_template_file: undefined,
     csl_locales_file: undefined,
     csl_style_url: undefined,
+    debug: false,
   },
   state: {
     cite: undefined,
     nitem: 1,
     uref_item: [],
+    uref_idx: {},
     is_init: false,
     init_start: false,
     bibprop: {},
@@ -81,12 +124,31 @@ export const citation_state = {
       this.update_full_bib()
     })
   },
+  _debug(...args) {
+    if (this.state.config?.debug)
+      console.log('[slidev-addon-citations]', ...args)
+  },
+  _configsEqual(a, b) {
+    const keys = Object.keys(this.default_config)
+    return keys.every((k) => a?.[k] === b?.[k])
+  },
+  sync_config(configOverride = {}) {
+    const nextConfig = { ...this.default_config, ...(sliconfig?.biblio ?? {}), ...(configOverride ?? {}) }
+    if (this._configsEqual(this.state.config, nextConfig)) return false
+    this.state.config = nextConfig
+    this.state.format_cache = {}
+    if (this.state.is_init) this._schedule_update()
+    this._debug('config updated', { template: nextConfig.template, locale: nextConfig.locale })
+    return true
+  },
 
   getURefItem(input) {
-    const idx = this.state.uref_item.indexOf(input)
-    if (idx !== -1) return idx + 1
+    const known = this.state.uref_idx[input]
+    if (known != null) return known
     this.state.uref_item.push(input)
-    return this.state.uref_item.length
+    const idx = this.state.uref_item.length
+    this.state.uref_idx[input] = idx
+    return idx
   },
 
   init() {
@@ -100,11 +162,7 @@ export const citation_state = {
     const cslConfig = plugins.config.get('@csl')
     const loadPromises = []
 
-    // Auto-fetch CSL style by name from the CSL styles repository, just like
-    // Typst's style: "ieee" / style: "chicago-author-date" etc.
-    // Triggered when template is not one of the citation-js built-ins and no
-    // explicit csl_template_file / csl_style_url was provided.
-    const BUILTIN_TEMPLATES = new Set(['apa', 'vancouver', 'harvard1'])
+    // Auto-fetch CSL style by name from the CSL styles repository.
     const requestedTemplate = this.state.config.template
     const alreadyRegistered = cslConfig.templates.get?.(requestedTemplate) != null
     if (
@@ -114,12 +172,8 @@ export const citation_state = {
       !this.state.config.csl_template_file &&
       !this.state.config.csl_style_url
     ) {
-      const cslUrl = 'https://raw.githubusercontent.com/citation-style-language/styles/master/' + requestedTemplate + '.csl'
-      const p = fetch(cslUrl)
-        .then(r => {
-          if (!r.ok) throw new Error('HTTP ' + r.status)
-          return r.text()
-        })
+      const cslUrl = CSL_STYLES_BASE_URL + requestedTemplate + '.csl'
+      const p = fetchText(cslUrl, 'Could not fetch CSL style "' + requestedTemplate + '"')
         .then(xml => {
           cslConfig.templates.add(requestedTemplate, xml)
           this.state.format_cache = {}
@@ -130,8 +184,7 @@ export const citation_state = {
     }
 
     if (this.state.config.csl_template_file) {
-      const p = fetch('biblio/' + this.state.config.csl_template_file)
-        .then(r => { if (r.ok) return r.json(); throw new Error('fetch failed') })
+      const p = fetchJson('biblio/' + this.state.config.csl_template_file, 'Failed loading CSL template file')
         .then(t => {
           Object.entries(t).forEach(([name, template]) => {
             cslConfig.templates.add(name, template)
@@ -143,8 +196,7 @@ export const citation_state = {
     }
 
     if (this.state.config.csl_locales_file) {
-      const p = fetch('biblio/' + this.state.config.csl_locales_file)
-        .then(r => { if (r.ok) return r.json(); throw new Error('fetch failed') })
+      const p = fetchJson('biblio/' + this.state.config.csl_locales_file, 'Failed loading CSL locales file')
         .then(t => {
           Object.entries(t).forEach(([name, locale]) => {
             cslConfig.locales.add(name, locale)
@@ -157,8 +209,7 @@ export const citation_state = {
 
     if (this.state.config.csl_style_url) {
       const url = this.state.config.csl_style_url
-      const p = fetch(url)
-        .then(r => { if (r.ok) return r.text(); throw new Error('fetch failed ' + r.status) })
+      const p = fetchText(url, 'Failed loading csl_style_url')
         .then(xml => {
           const urlParts = url.split('/')
           const templateName = urlParts[urlParts.length - 1].replace(/\.csl$/, '') || 'custom-style'
@@ -174,8 +225,8 @@ export const citation_state = {
       loadPromises.push(p)
     }
 
-    const filenames = Array.isArray(config.filename) ? config.filename : [config.filename]
-    const bibPromises = filenames.filter(Boolean).map(f => {
+    const filenames = normalizeFilenameInput(config.filename)
+    const bibPromises = filenames.map(f => {
       console.log('loading bibliography:', f)
       return fetch('biblio/' + f + '?raw')
         .then(r => { if (!r.ok) throw new Error('invalid file ' + f); return r.text() })
@@ -203,10 +254,14 @@ export const citation_state = {
   },
 
   add_ref(input) {
-    if (this.state.cite)
-      this.state.cite = this.state.cite.add(input)
-    else
-      this.state.cite = Citejs(input)
+    try {
+      if (this.state.cite)
+        this.state.cite = this.state.cite.add(input)
+      else
+        this.state.cite = Citejs(input)
+    } catch (e) {
+      console.error('failed to add bibliography input:', e)
+    }
   },
 
   update_full_bib() {
@@ -218,15 +273,16 @@ export const citation_state = {
     // deduplicate: citation-js can return the same ID more than once when the
     // same entry is loaded from multiple source files
     const bib_ids = [...new Set(this.state.cite.getIds())]
+    const dataById = new Map(this.state.cite.data.map(entry => [entry.id, entry]))
 
     // Sort entries: cited first (ordered by first-page then appearance), uncited after
     const bib_id_order = bib_ids.map((id) => {
-      const v = this.state.bibprop[id] ?? { pages: [0], idx: 1e30 }
+      const v = this.state.bibprop[id] ?? { pages: [0], idx: UNKNOWN_ORDER }
       return { id, order: Number(v.pages[0]) * (this.state.nitem + 10) + v.idx }
     })
     bib_id_order.sort((a, b) => a.order - b.order)
 
-    let nknown = bib_id_order.findIndex(a => a.order >= 1e30)
+    let nknown = bib_id_order.findIndex(a => a.order >= UNKNOWN_ORDER)
     if (nknown === -1) nknown = bib_id_order.length
 
     const citedOrder = bib_id_order.slice(0, nknown)
@@ -257,15 +313,15 @@ export const citation_state = {
         nosort: true,
       })
       formatted.forEach(([id, full_bib]) => {
-        const bidx = bib_ids.indexOf(id)
-        const entry = this.state.cite.data[bidx]
+        const entry = dataById.get(id)
+        if (!entry) return
         this.state.format_cache[id] = {
           template,
           locale,
           full_bib,
           short_bib: buildShortBib(entry, full_bib),
           author: extractAuthorString(entry),
-          year: String(entry.issued?.['date-parts']?.[0]?.[0] ?? ''),
+          year: extractYear(entry),
         }
       })
     }
@@ -275,40 +331,57 @@ export const citation_state = {
     // so we probe once and use positional [i+1] for all cited entries.
     let isNumericStyle = numerical_ref
     if (!numerical_ref && citedIds.length > 0) {
-      const probe = this.state.cite.format('citation', {
-        entry: citedIds[0],
-        template,
-        citationsPre: [],
-      })
+      let probe = ''
+      try {
+        probe = this.state.cite.format('citation', {
+          entry: citedIds[0],
+          template,
+          lang: locale,
+          citationsPre: [],
+        })
+      } catch (e) {
+        this._debug('numeric style probe failed for', citedIds[0], e)
+      }
       isNumericStyle = /^\[\d+\]$/.test(probe)
     }
     this.state.is_numeric_style = isNumericStyle
 
     this.state.biborder = citedIds
 
+    const citationsPre = []
     citedOrder.forEach(({ id }, i) => {
       const cached = this.state.format_cache[id] ?? {}
       const prop = this.state.bibprop[id]
       prop.full_bib  = cached.full_bib  ?? ''
       prop.short_bib = cached.short_bib ?? ''
       prop.id        = id
-      prop.cite_id   = isNumericStyle
-        ? '[' + (i + 1) + ']'
-        : this.state.cite.format('citation', {
-            entry: id,
-            template,
-            citationsPre: citedOrder.slice(0, i).map(x => x.id),
-          })
+      try {
+        prop.cite_id = isNumericStyle
+          ? '[' + (i + 1) + ']'
+          : this.state.cite.format('citation', {
+              entry: id,
+              template,
+              lang: locale,
+              citationsPre: [...citationsPre],
+            })
+      } catch (e) {
+        prop.cite_id = '[' + id + ']'
+        this._debug('citation formatting failed for', id, 'with template', template, e)
+      }
+      citationsPre.push(id)
       // For author-date styles, extract the author from the formatted citation
       // so that et-al thresholds and name formatting follow the CSL style.
       const authorFromCite = isNumericStyle ? null : extractAuthorFromCiteId(prop.cite_id)
-      this.state.entry_meta[id] = { author: authorFromCite ?? cached.author ?? '', year: cached.year ?? '', cite_num: i + 1 }
+      this.state.entry_meta[id] = {
+        author: authorFromCite ?? cached.author ?? '',
+        year: cached.year ?? '',
+        cite_num: i + 1,
+      }
     })
 
     // Populate bib_other for uncited entries (used by get())
     bib_id_order.slice(nknown).forEach(({ id }) => {
-      const bidx = bib_ids.indexOf(id)
-      const entry = this.state.cite.data[bidx]
+      const entry = dataById.get(id)
       if (entry) {
         this.state.bib_other[id] = {
           full_bib:  buildShortBib(entry, id),
@@ -316,11 +389,7 @@ export const citation_state = {
           cite_id:   '[' + id + ']',
           id,
         }
-        this.state.entry_meta[id] = {
-          author: extractAuthorString(entry),
-          year:   String(entry.issued?.['date-parts']?.[0]?.[0] ?? ''),
-          cite_num: null,
-        }
+        this.state.entry_meta[id] = buildEntryMeta(entry, null)
       }
     })
 
@@ -369,7 +438,12 @@ export const citation_state = {
   get(id) {
     return this.state.bibprop[id] ?? this.state.bib_other[id]
   },
-  get_know_ids() { return this.state.biborder },
+  get_all_ids() {
+    if (!this.state.cite) return []
+    return [...new Set(this.state.cite.getIds())]
+  },
+  get_known_ids() { return this.state.biborder },
+  get_know_ids() { return this.get_known_ids() }, // backward compatibility
   get_bibpage()  { return this.state.bibprop['bib']?.pages[0] },
 
   get_allbibinpage(page) {
@@ -382,60 +456,51 @@ export const citation_state = {
 
   // Render a citation in a given form, matching Typst's #cite(form: ...) API.
   // form: 'normal' | 'prose' | 'full' | 'author' | 'year'
-  //   'normal' (default) — standard in-text reference: [1] or (Smith, 2023)
-  //   'prose'  — author followed by reference, for use mid-sentence:
-  //              "Smith et al. [1]" or "Smith et al. (2023)"
-  //   'full'   — full formatted bibliography entry inline
-  //   'author' — author name(s) only: "Smith et al."
-  //   'year'   — year only: "(2023)"
-  // supplement: optional locator, e.g. "p. 5" → "[1, p. 5]"
+  //   'normal' (default) — CSL in-text citation for the active style.
+  //                        (IEEE: [1], APA: (Smith, 2023))
+  //   'prose'  — author followed by reference part.
+  //   'full'   — full formatted bibliography entry inline.
+  //   'author' — author name(s) only.
+  //   'year'   — year only.
+  // supplement: optional locator, e.g. "p. 5"
   // 'ref' is a backward-compat alias for 'normal'
   format_citation(id, form = 'normal', supplement = null) {
     const prop = this.get(id)
-    if (!prop || !('cite_id' in prop)) return '(#RefErr)'
+    if (!prop || !('cite_id' in prop)) {
+      this._debug('format_citation missing cite_id for', id, 'known ids:', this.get_all_ids())
+      return '(#RefErr)'
+    }
 
     const meta = this.state.entry_meta[id] ?? {}
-    const sup = supplement ? ', ' + supplement : ''
+    const author = meta.author || extractAuthorFromCiteId(prop.cite_id) || ''
+    const year = meta.year || ''
+    const citeWithSupplement = appendSupplement(prop.cite_id, supplement)
 
     switch (form) {
       case 'author':
-        return meta.author || prop.cite_id
+        return author || prop.cite_id
 
       case 'year':
-        return meta.year ? '(' + meta.year + ')' : prop.cite_id
+        return year || prop.cite_id
 
       case 'prose': {
-        const author = meta.author ?? ''
-        // refpart follows the same logic as 'ref': numeric styles use [N], author-date use (year)
-        let refpart
-        if (this.state.is_numeric_style) {
-          refpart = '[' + meta.cite_num + sup + ']'
-        } else if (meta.year) {
-          refpart = '(' + meta.year + sup + ')'
-        } else {
-          refpart = prop.cite_id
-        }
-        return author ? author + '\u00a0' + refpart : refpart
+        // Numeric styles: "Author [N]"; author-date styles: "Author (Year)".
+        if (!author) return citeWithSupplement
+        if (this.state.is_numeric_style)
+          return author + '\u00a0' + citeWithSupplement
+        if (year)
+          return author + '\u00a0' + appendSupplement('(' + year + ')', supplement)
+        return author + '\u00a0' + citeWithSupplement
       }
 
       case 'full':
         return prop.full_bib ?? prop.cite_id
 
-      // 'normal' — always [N] counter, regardless of CSL style
+      // 'normal' and 'ref' follow the active CSL style.
+      case 'ref':
       case 'normal':
       default:
-        return '[' + meta.cite_num + (sup ? sup + ']' : ']')
-
-      // 'ref' — CSL-formatted in-text citation (author-date or numeric per style)
-      case 'ref': {
-        if (!supplement) return prop.cite_id
-        if (this.state.is_numeric_style)
-          return '[' + meta.cite_num + sup + ']'
-        const ci = prop.cite_id
-        if (ci.endsWith(')')) return ci.slice(0, -1) + sup + ')'
-        if (ci.endsWith(']')) return ci.slice(0, -1) + sup + ']'
-        return ci + sup
-      }
+        return citeWithSupplement
     }
   },
 }

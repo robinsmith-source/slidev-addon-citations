@@ -5,6 +5,7 @@ import { useSlideContext } from '@slidev/client'
 
 const { $slidev, $route, $frontmatter } = useSlideContext()
 const my_page = $route.no
+const ALLOWED_FORMS = new Set(['normal', 'prose', 'full', 'author', 'year', 'ref'])
 
 const props = defineProps({
   bref:       { type: String, default: null },
@@ -30,12 +31,17 @@ const showId = bibSlideConfig.show_id ??
 
 // form="full" produces HTML from citation-js — render with v-html
 const isHtmlForm = computed(() => props.form === 'full')
+const normalizedForm = computed(() => {
+  return ALLOWED_FORMS.has(props.form) ? props.form : 'normal'
+})
+const activeBiblioConfig = computed(() => $frontmatter?.biblio ?? {})
 
 const showTooltips = ref(bibSlideConfig.tooltips)
 const refnum = ref('')
 const reftext = ref('')
 const footpageBib = ref<Array<any> | null>(null)
 const bibPage = ref<number | undefined>(undefined)
+const wrapperTag = computed(() => showTooltips.value ? 'a' : 'span')
 
 let myid = citation_state.add(props.bref, my_page, props.input)
 
@@ -52,18 +58,19 @@ function update_bib() {
   const bib = citation_state.get(myid)
   if (!bib?.cite_id) {
     refnum.value = '(#RefErr)'
-    reftext.value = (props.bref ?? '') + ': ERROR ref not found'
+    const known = citation_state.get_all_ids().slice(0, 8).join(', ')
+    reftext.value = (props.bref ?? '') + ': ERROR ref not found. Known ids: ' + known
     showTooltips.value = true
     footpageBib.value = null
     return
   }
 
-  refnum.value = citation_state.format_citation(myid, props.form, props.supplement)
+  refnum.value = citation_state.format_citation(myid, normalizedForm.value, props.supplement)
   reftext.value = bib.full_bib ?? ''
   showTooltips.value = bibSlideConfig.tooltips
 
   const [idxs, ids] = citation_state.get_allbibinpage(my_page)
-  const myIdx = citation_state.get(myid)?.idx
+  const myIdx = bib.idx
   if (idxs.length && Math.min(...idxs) === myIdx) {
     footpageBib.value = ids.map(v => citation_state.get(v)).filter(v => v?.id) ?? null
   } else {
@@ -72,38 +79,34 @@ function update_bib() {
 }
 
 watch(citation_state.state.version, update_bib)
+// Frontmatter edits are hot-reloaded by Slidev; resync addon config on change.
+watch(activeBiblioConfig, () => citation_state.sync_config(activeBiblioConfig.value))
+watch(() => $route.no, () => citation_state.sync_config($frontmatter?.biblio ?? {}))
 
+citation_state.sync_config($frontmatter?.biblio ?? {})
 citation_state.init().then(() => update_bib())
 </script>
 
 <template>
-  <!-- With tooltip: wrap in <a title="..."> -->
-  <a v-if="refnum && showTooltips" class="biblio_tooltips" :title="reftext">
+  <component
+    :is="wrapperTag"
+    v-if="refnum"
+    :class="showTooltips ? 'biblio_tooltips' : 'biblio_ref'"
+    :title="showTooltips ? reftext : undefined"
+  >
     <Link v-if="bibPage" :to="bibPage" class="biblio_ref_link">
       <span v-if="isHtmlForm" v-html="refnum"></span>
       <template v-else>{{ refnum }}</template>
     </Link>
-    <template v-else>
+    <span v-else>
       <span v-if="isHtmlForm" v-html="refnum"></span>
       <template v-else>{{ refnum }}</template>
-    </template>
-  </a>
-
-  <!-- Without tooltip -->
-  <span v-else-if="refnum" class="biblio_ref">
-    <Link v-if="bibPage" :to="bibPage" class="biblio_ref_link">
-      <span v-if="isHtmlForm" v-html="refnum"></span>
-      <template v-else>{{ refnum }}</template>
-    </Link>
-    <template v-else>
-      <span v-if="isHtmlForm" v-html="refnum"></span>
-      <template v-else>{{ refnum }}</template>
-    </template>
-  </span>
+    </span>
+  </component>
 
   <!-- Footnote: only the first citation on the page renders this block -->
   <div v-if="footpageBib !== null && footpageType !== 'none'" class="biblio_foot">
-    <li class="biblio_foot_elm" v-for="elm in footpageBib">
+    <li class="biblio_foot_elm" v-for="elm in footpageBib" :key="elm.id">
       <span class="biblio_id" v-if="showId">{{ elm.cite_id }} : </span>
       <span class="biblio_shortref" v-if="footpageType === 'short'">{{ elm.short_bib }}</span>
       <span class="biblio_fullref" v-if="footpageType === 'full'">{{ elm.full_bib }}</span>
