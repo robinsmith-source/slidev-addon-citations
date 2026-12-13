@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "jsx": "preserve",
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": [],
+    "paths": {
+      "@slidev/client": [
+        "./types/slidev-client.d.ts"
+      ]
+    }
+  },
+  "include": [
+    "components/**/*",
+    "layouts/**/*",
+    "setup/**/*",
+    "types/**/*",
+    "env.d.ts"
+  ]
+}
