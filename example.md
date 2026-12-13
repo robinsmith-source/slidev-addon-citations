@@ -5,7 +5,7 @@ biblio:
   filename:
     - example.bib
   template: apa
-  debug: true
+  debug: false
 ---
 
 # slidev-addon-citations

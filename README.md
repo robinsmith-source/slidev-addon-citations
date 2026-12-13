@@ -12,6 +12,8 @@ A live demo is available at [aeudes.github.io/slidev-addon-citations](https://ae
 npm install slidev-addon-citations
 ```
 
+Requires Slidev ≥ 53 and Node.js ≥ 22.22.
+
 Enable the addon in your presentation's frontmatter:
 
 ```yaml
@@ -313,3 +315,6 @@ The addon exposes these CSS classes for styling:
 - Section-level bibliography separation is not yet supported.
 - Custom CSL templates with `<link rel="independent-parent">` may not resolve parent styles.
 - Global installation of citation-js plugins (outside the presentation) may not work reliably.
+- Additional citation-js plugins must match the bundled core version (`@citation-js/*@^0.9`).
+- Styles that are not bundled (anything other than `apa`, `vancouver`, `harvard1`) are fetched from GitHub at runtime, so presenting offline needs `csl_template_file`. If a style cannot be loaded the addon falls back to `vancouver` and logs a warning.
+- Numbering and formatting are global to the deck. A per-slide `biblio:` override applies to the whole deck while that slide is shown.
