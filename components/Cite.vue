@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { citation_state } from "./CiteEngine"
-import { useSlideContext } from '@slidev/client'
+import { useNav, useSlideContext } from '@slidev/client'
 
 const { $slidev, $route, $frontmatter } = useSlideContext()
+const { go, isPrintMode, slides } = useNav()
 const my_page = $route.no
 const ALLOWED_FORMS = new Set(['normal', 'prose', 'full', 'author', 'year', 'ref'])
 
@@ -41,14 +42,39 @@ const refnum = ref('')
 const reftext = ref('')
 const footpageBib = ref<Array<any> | null>(null)
 const bibPage = ref<number | undefined>(undefined)
-const wrapperTag = computed(() => showTooltips.value ? 'a' : 'span')
+const bibClick = ref<number | undefined>(undefined)
 
 let myid = citation_state.add(props.bref, my_page, props.input)
+
+if (citation_state.get_bibpage() == null) {
+  const bibSlide = slides.value.find(
+    (s) => (s.meta.layout ?? s.meta.slide?.frontmatter?.layout) === 'biblio',
+  )
+  if (bibSlide)
+    citation_state.add('bib', bibSlide.no)
+}
+
+function openBib(event: MouseEvent) {
+  if (isPrintMode.value || bibPage.value == null || bibClick.value == null) return
+  event.preventDefault()
+  event.stopPropagation()
+  void go(bibPage.value, bibClick.value)
+}
 
 function update_bib() {
   if (!citation_state.state.is_init) return
 
   bibPage.value = citation_state.get_bibpage()
+  // item_per_page is configured on the bibliography slide, not the citing slide
+  const bibRoute = slides.value.find((s) => s.no === bibPage.value)
+  const itemPerPage = bibRoute?.meta.slide?.frontmatter?.biblio?.item_per_page
+    ?? bibSlideConfig.item_per_page
+  if (itemPerPage && myid != null) {
+    const idx = citation_state.get_known_ids().indexOf(myid)
+    bibClick.value = idx >= 0 ? Math.floor(idx / itemPerPage) : undefined
+  } else {
+    bibClick.value = undefined
+  }
 
   if (myid == null) {
     refnum.value = '(#Noid)'
@@ -88,11 +114,11 @@ citation_state.init().then(() => update_bib())
 </script>
 
 <template>
-  <component
-    :is="wrapperTag"
+  <span
     v-if="refnum"
     :class="showTooltips ? 'biblio_tooltips' : 'biblio_ref'"
     :title="showTooltips ? reftext : undefined"
+    @click.capture="openBib"
   >
     <Link v-if="bibPage" :to="bibPage" class="biblio_ref_link">
       <span v-if="isHtmlForm" v-html="refnum"></span>
@@ -102,7 +128,7 @@ citation_state.init().then(() => update_bib())
       <span v-if="isHtmlForm" v-html="refnum"></span>
       <template v-else>{{ refnum }}</template>
     </span>
-  </component>
+  </span>
 
   <!-- Footnote: only the first citation on the page renders this block -->
   <div v-if="footpageBib !== null && footpageType !== 'none'" class="biblio_foot">

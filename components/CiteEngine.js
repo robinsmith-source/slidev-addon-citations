@@ -159,7 +159,9 @@ export const citation_state = {
     const config = sliconfig?.biblio ?? {}
     this.state.config = { ...this.default_config, ...config }
 
-    const cslConfig = plugins.config.get('@csl')
+    const rawCslConfig = plugins.config.get('@csl')
+    // citation-js 0.9 renamed the CSL `templates` register to `styles`
+    const cslConfig = { locales: rawCslConfig.locales, templates: rawCslConfig.styles ?? rawCslConfig.templates }
     const loadPromises = []
 
     // Auto-fetch CSL style by name from the CSL styles repository.
