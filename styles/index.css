@@ -81,11 +81,12 @@
 
 .biblio_list .biblio_pageref a {
   color: inherit;
-  text-decoration: underline dotted;
+  text-decoration: none;
+  border-bottom: 1px dotted currentColor;
 }
 
 .biblio_list .biblio_pageref a:hover {
-  text-decoration: underline solid;
+  border-bottom-style: solid;
 }
 
 .biblio_page_counter {
